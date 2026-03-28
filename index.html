@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dota Party FINAL</title>
+
+<style>
+body {
+  margin:0;
+  font-family:Arial;
+  background:linear-gradient(180deg,#0a0a0a,#200000);
+  color:white;
+  text-align:center;
+}
+
+.container {
+  max-width:500px;
+  margin:auto;
+  padding:15px;
+}
+
+button {
+  width:100%;
+  padding:14px;
+  margin:6px 0;
+  border:none;
+  border-radius:14px;
+  background:linear-gradient(45deg,#ff0033,#990000);
+  color:white;
+  font-size:16px;
+}
+
+input {
+  width:70%;
+  padding:10px;
+  border-radius:10px;
+  border:none;
+}
+
+.playerRow {
+  display:flex;
+  justify-content:center;
+  gap:5px;
+}
+
+img {
+  width:100%;
+  max-width:250px;
+  border-radius:14px;
+  margin:10px 0;
+}
+
+.hidden { display:none; }
+
+.timer {
+  font-size:20px;
+  margin:10px;
+}
+
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>Dota Party 🔥</h1>
+
+<div id="menu">
+<button onclick="start('letter')">🔤 Буква</button>
+<button onclick="start('impostor')">😈 Импостер</button>
+</div>
+
+<div id="setup" class="hidden">
+<h2>Игроки</h2>
+<div id="players"></div>
+<button onclick="addPlayer()">➕ Добавить</button>
+<button onclick="begin()">🚀 Начать</button>
+</div>
+
+<div id="game" class="hidden">
+<h2 id="info"></h2>
+<div id="timer" class="timer"></div>
+<img id="heroImg" style="display:none;">
+<button id="mainBtn"></button>
+</div>
+
+<div id="vote" class="hidden">
+<h2>🗳️ Кто импостер?</h2>
+<div id="voteList"></div>
+</div>
+
+<div id="finish" class="hidden">
+<h2 id="result"></h2>
+<button onclick="location.reload()">🔁 Снова</button>
+</div>
+
+<div id="loading">Загрузка героев...</div>
+
+</div>
+
+<script>
+
+// 🔊 звук
+const clickSound = new Audio("https://assets.mixkit.co/sfx/preview/mixkit-select-click-1109.mp3");
+
+// данные
+let mode, players=[], hero="", heroImg="";
+let impostor=-1, chooser=-1, current=0, revealIndex=0;
+let votes={}, timerInt, letter="";
+let heroes=[];
+
+const letters="АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ";
+
+// загрузка героев
+async function loadHeroes(){
+  const res = await fetch("https://api.opendota.com/api/heroStats");
+  const data = await res.json();
+
+  heroes = data.map(h => ({
+    name: h.localized_name,
+    img: "https://cdn.cloudflare.steamstatic.com" + h.img
+  }));
+
+  loading.style.display="none";
+}
+
+// старт
+function start(m){
+  clickSound.play();
+  mode=m;
+  menu.classList.add('hidden');
+  setup.classList.remove('hidden');
+  addPlayer(); addPlayer();
+}
+
+// игроки
+function addPlayer(){
+  let div=document.createElement('div');
+  div.className="playerRow";
+  div.innerHTML=`<input placeholder="Имя"><button onclick="this.parentElement.remove()">❌</button>`;
+  document.getElementById('players').appendChild(div);
+}
+
+// начало
+async function begin(){
+
+  if(heroes.length===0){
+    await loadHeroes();
+  }
+
+  players=[...document.querySelectorAll('#players input')]
+    .map(i=>i.value||"Игрок");
+
+  let h=heroes[Math.floor(Math.random()*heroes.length)];
+  hero=h.name;
+  heroImg=h.img;
+
+  impostor=Math.floor(Math.random()*players.length);
+  chooser=Math.floor(Math.random()*players.length);
+  letter=letters[Math.floor(Math.random()*letters.length)];
+
+  setup.classList.add('hidden');
+  game.classList.remove('hidden');
+
+  if(mode==="impostor"){
+    revealIndex=0;
+    revealPhase();
+  }else{
+    current=0;
+    showLetter();
+  }
+}
+
+// 🔤 БУКВА
+function showLetter(){
+  heroImgEl.src=heroImg;
+
+  if(current===chooser){
+    info.innerHTML=`${players[current]}<br>Ты загадываешь<br>${hero}<br>Буква: ${letter}`;
+    heroImgEl.style.display="block";
+  }else{
+    info.innerHTML=`${players[current]}<br>Буква: ${letter}`;
+    heroImgEl.style.display="none";
+  }
+
+  mainBtn.innerText="Дальше";
+  mainBtn.onclick=next;
+
+  startTimer();
+}
+
+// 😈 ИМПОСТЕР
+function revealPhase(){
+  heroImgEl.style.display="none";
+
+  if(revealIndex>=players.length){
+    startVoting();
+    return;
+  }
+
+  info.innerHTML=`Передай телефон:<br><b>${players[revealIndex]}</b>`;
+  mainBtn.innerText="👁️ Смотреть";
+  mainBtn.onclick=revealRole;
+}
+
+function revealRole(){
+  if(revealIndex===impostor){
+    info.innerHTML=`${players[revealIndex]}<br>😈 Ты импостер`;
+  }else{
+    info.innerHTML=`${players[revealIndex]}<br>${hero}`;
+    heroImgEl.src=heroImg;
+    heroImgEl.style.display="block";
+  }
+
+  mainBtn.innerText="🙈 Скрыть";
+  mainBtn.onclick=nextReveal;
+}
+
+function nextReveal(){
+  revealIndex++;
+  revealPhase();
+}
+
+// таймер
+function startTimer(){
+  let t=15;
+  timer.innerText="⏱️ "+t;
+
+  clearInterval(timerInt);
+
+  timerInt=setInterval(()=>{
+    t--;
+    timer.innerText="⏱️ "+t;
+
+    if(t<=0){
+      clearInterval(timerInt);
+      next();
+    }
+  },1000);
+}
+
+// дальше
+function next(){
+  current++;
+  if(current>=players.length){
+    startVoting();
+    return;
+  }
+  showLetter();
+}
+
+// голосование
+function startVoting(){
+  game.classList.add('hidden');
+  vote.classList.remove('hidden');
+
+  voteList.innerHTML="";
+  votes={};
+
+  players.forEach(p=>{
+    let btn=document.createElement('button');
+    btn.innerText=p;
+    btn.onclick=()=>{
+      votes[p]=(votes[p]||0)+1;
+      nextVote();
+    };
+    voteList.appendChild(btn);
+  });
+
+  current=0;
+}
+
+function nextVote(){
+  current++;
+  if(current>=players.length){
+    finishGame();
+  }
+}
+
+// финал
+function finishGame(){
+  vote.classList.add('hidden');
+  finish.classList.remove('hidden');
+
+  let max=0, suspect="";
+  for(let p in votes){
+    if(votes[p]>max){
+      max=votes[p];
+      suspect=p;
+    }
+  }
+
+  result.innerHTML=`
+  😈 Импостер: ${players[impostor]}<br>
+  🗳️ Выбрали: ${suspect}<br>
+  🎯 Герой: ${hero}
+  `;
+}
+
+</script>
+
+</body>
+</html>
